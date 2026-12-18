@@ -1,0 +1,1198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>Open Mercy Multiplayer — Basic, Flip &amp; No Mercy</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🃏</text></svg>">
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  :root {
+    --panel: rgba(12, 16, 18, 0.92);
+    --border: rgba(255, 255, 255, 0.18);
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --red: #e53935; --blue: #1e88e5; --green: #22c55e; --yellow: #facc15;
+    --pink: #ec4899; --teal: #14b8a6; --orange: #f97316; --purple: #9333ea;
+    --active-glow: #22c55e; --cyan: #22d3ee; --accent: #facc15;
+    --bg-center: #166534;
+    --bg-edge: #052e16;
+    --watermark-color: rgba(250, 204, 21, 0.16);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  html, body {
+    width: 100%; height: 100dvh; overflow: hidden; color: var(--text);
+    touch-action: manipulation;
+    transition: background 0.45s ease;
+  }
+
+  body.theme-basic { background: radial-gradient(circle at center, var(--bg-center) 0%, var(--bg-edge) 80%); }
+  body.theme-flip-light { background: radial-gradient(circle at center, #0e4a5f 0%, #071e29 80%); }
+  body.theme-flip-dark { background: radial-gradient(circle at center, #3b0764 0%, #140521 80%); }
+  body.theme-nomercy { background: radial-gradient(circle at center, #680c16 0%, #1e0305 82%); }
+
+  #bgWatermark {
+    position: fixed; left: 50%; top: 48%;
+    transform: translate(-50%, -50%) rotate(-12deg);
+    font-size: clamp(6rem, 20vw, 18rem); font-weight: 900; letter-spacing: 14px;
+    color: var(--watermark-color); pointer-events: none; user-select: none; z-index: 1;
+    transition: color 0.45s ease;
+  }
+
+  @keyframes spinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes spinCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+  @keyframes cardDeal {
+    from { opacity: 0; transform: translateY(-18px) scale(0.76); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes cardSlam {
+    0% { opacity: 0.45; transform: scale(1.38) rotate(-12deg); }
+    65% { transform: scale(0.94) rotate(3deg); }
+    100% { opacity: 1; transform: scale(1) rotate(0deg); }
+  }
+  @keyframes shuffleDeck {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    20% { transform: translateX(-12px) rotate(-9deg); }
+    40% { transform: translateX(12px) rotate(9deg); }
+    60% { transform: translateX(-8px) rotate(-5deg); }
+    80% { transform: translateX(8px) rotate(5deg); }
+  }
+  @keyframes flyCard {
+    0% { opacity: 1; transform: translate(0, 0) scale(0.9) rotate(0deg); }
+    100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.05) rotate(18deg); }
+  }
+  @keyframes flyProj {
+    0% { opacity: 1; transform: translate(0, 0) scale(0.85) rotate(0deg); }
+    100% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1.25) rotate(360deg); }
+  }
+  @keyframes hammerBounce {
+    0%, 100% { transform: translate(-50%, 0) rotate(-12deg); }
+    50% { transform: translate(-50%, -6px) rotate(12deg); }
+  }
+  @keyframes hammerSmash {
+    0% { transform: translate(-50%, -26px) rotate(-55deg) scale(1.5); }
+    45% { transform: translate(-50%, 10px) rotate(45deg) scale(1.8); }
+    100% { opacity: 0; transform: translate(-50%, 10px) rotate(35deg) scale(1.3); }
+  }
+  @keyframes popEmoji {
+    0% { opacity: 0; transform: translate(-50%, 0) scale(0.4); }
+    25% { opacity: 1; transform: translate(-50%, -22px) scale(1.25); }
+    100% { opacity: 0; transform: translate(-50%, -46px) scale(1.0); }
+  }
+  @keyframes bouncePtr {
+    0%, 100% { transform: translate(-50%, 0); }
+    50% { transform: translate(-50%, 5px); }
+  }
+  @keyframes confettiFall {
+    0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+    100% { transform: translateY(110dvh) rotate(720deg); opacity: 0.7; }
+  }
+  @keyframes popFade {
+    0% { opacity: 0; transform: scale(0.6); }
+    15% { opacity: 0.96; transform: scale(1.05); }
+    80% { opacity: 0.95; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.1); }
+  }
+  @keyframes winGlow {
+    0%, 100% { box-shadow: 0 0 28px rgba(250,204,21,0.55); transform: scale(1); }
+    50% { box-shadow: 0 0 56px rgba(250,204,21,0.95); transform: scale(1.03); }
+  }
+  @keyframes rotateHint {
+    0%, 100% { transform: rotate(0deg); }
+    50% { transform: rotate(90deg); }
+  }
+
+  #rotatePrompt {
+    display: none; position: fixed; inset: 0; background: rgba(6, 9, 8, 0.98);
+    z-index: 9999; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px; gap: 14px;
+  }
+  #rotatePrompt .rot-icon { font-size: 4rem; animation: rotateHint 1.6s infinite ease-in-out; }
+  @media (orientation: portrait) and (max-width: 900px) {
+    #rotatePrompt { display: flex; }
+  }
+
+  .turn-tri {
+    position: fixed;
+    width: 0;
+    height: 0;
+    border-left: 9px solid transparent;
+    border-right: 9px solid transparent;
+    border-bottom: 14px solid #facc15;
+    filter: drop-shadow(0 0 8px #facc15);
+    z-index: 35;
+    pointer-events: none;
+    transform-origin: center center;
+    transition: left 0.18s ease, top 0.18s ease, transform 0.18s ease;
+  }
+
+  .deck-pile.shuffling { animation: shuffleDeck 0.55s ease; }
+
+  .flying-card {
+    position: fixed; width: 48px; height: 70px; border-radius: 8px;
+    background: linear-gradient(145deg, #27272a, #09090b);
+    border: 2.5px solid var(--accent); z-index: 95; pointer-events: none;
+    animation: flyCard 0.34s cubic-bezier(0.22,1,0.36,1) forwards;
+  }
+  .flying-proj {
+    position: fixed; font-size: 2rem; z-index: 120; pointer-events: none;
+    animation: flyProj 0.4s cubic-bezier(0.22,1,0.36,1) forwards;
+  }
+  .splat-overlay {
+    position: absolute; inset: -4px; border-radius: 16px; z-index: 50;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 2rem; pointer-events: none;
+    animation: popFade 1.05s ease forwards;
+  }
+  .confetti-piece {
+    position: fixed; top: -20px; width: 10px; height: 18px;
+    border-radius: 3px; z-index: 130; pointer-events: none;
+    animation: confettiFall 2.8s linear forwards;
+  }
+
+  .hammer-btn {
+    position: absolute; top: -26px; left: 50%; transform: translateX(-50%);
+    font-size: 1.35rem; background: #ef4444; border: 2px solid #facc15;
+    border-radius: 50%; width: 32px; height: 32px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; z-index: 48; animation: hammerBounce 0.65s infinite ease-in-out;
+  }
+  .hammer-fx {
+    position: absolute; top: 0; left: 50%; font-size: 2.4rem; z-index: 60;
+    pointer-events: none; animation: hammerSmash 0.55s ease forwards;
+  }
+  .funny-pop {
+    position: absolute; top: -16px; left: 50%; font-size: 1.8rem; z-index: 58;
+    pointer-events: none; animation: popEmoji 1.6s ease forwards;
+  }
+
+  #lobby {
+    position: fixed; inset: 0; background: rgba(6, 9, 8, 0.96);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 100; gap: 10px; padding: 14px; text-align: center; overflow-y: auto;
+  }
+  #lobby h1 { font-size: clamp(1.5rem, 4.5vw, 2.6rem); letter-spacing: 5px; color: var(--accent); }
+  .box {
+    background: #121715; border: 1px solid var(--border); border-radius: 16px;
+    padding: 14px; width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .avatar-row { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+  .av-btn {
+    width: 34px; height: 34px; border-radius: 50%; font-size: 1.1rem;
+    background: #1d2421; border: 2px solid transparent; cursor: pointer;
+  }
+  .av-btn.sel { border-color: var(--accent); background: #2d3833; }
+  input, select, button {
+    padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border);
+    background: #1a211d; color: var(--text); font-size: 0.84rem; font-weight: 700;
+  }
+  button { cursor: pointer; background: var(--accent); color: #111; border: none; }
+  button.secondary { background: #262e2a; color: #fff; border: 1px solid var(--border); }
+
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 3px 10px; border-bottom: 1px solid var(--border); background: var(--panel);
+    font-size: clamp(0.64rem, 1.4vw, 0.78rem); gap: 6px; height: clamp(30px, 6.5dvh, 38px);
+    position: relative; z-index: 30;
+  }
+  #statusLog {
+    font-size: clamp(0.66rem, 1.5vw, 0.82rem); font-weight: 800; color: #fff;
+    text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw;
+  }
+  #matchTimerBadge {
+    background: #27272a; border: 1px solid var(--accent); color: var(--accent);
+    padding: 1px 7px; border-radius: 999px; font-weight: 900; font-size: 0.68rem; display: none;
+  }
+  .hdr-btn {
+    padding: 3px 7px !important;
+    font-size: clamp(0.58rem, 1.3vw, 0.7rem) !important;
+    border-radius: 7px !important;
+  }
+
+  .arena {
+    position: relative; width: 100%;
+    height: calc(100dvh - clamp(30px, 6.5dvh, 38px) - clamp(96px, 23dvh, 132px));
+    display: flex; align-items: center; justify-content: center; z-index: 10;
+  }
+
+  .center-table {
+    width: clamp(190px, 44vw, 440px);
+    height: clamp(92px, 34dvh, 188px);
+    margin-top: clamp(24px, 6dvh, 46px);
+    border-radius: 999px;
+    border: 4px solid rgba(255,255,255,0.26);
+    background: radial-gradient(circle, #1f242d 0%, #101318 100%);
+    box-shadow: inset 0 0 46px rgba(0,0,0,0.85), 0 10px 34px rgba(0,0,0,0.6);
+    display: flex; align-items: center; justify-content: center;
+    gap: clamp(16px, 3.8vw, 38px); position: relative;
+  }
+  .turn-prompt {
+    position: absolute; top: -14px; left: 50%; transform: translateX(-50%);
+    background: var(--panel); border: 2px solid var(--active-glow); color: #fff;
+    padding: 2px 12px; border-radius: 999px;
+    font-size: clamp(0.6rem, 1.3vw, 0.76rem); font-weight: 900; letter-spacing: 0.7px;
+    white-space: nowrap; box-shadow: 0 0 12px var(--active-glow); z-index: 15;
+  }
+  .deck-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
+  .draw-pointer {
+    position: absolute; bottom: -24px; left: 50%; transform: translateX(-50%);
+    background: #facc15; color: #111; font-size: 0.62rem; font-weight: 900;
+    padding: 2px 7px; border-radius: 6px; white-space: nowrap; display: none;
+    animation: bouncePtr 0.75s infinite ease-in-out; z-index: 14;
+  }
+
+  .deck-pile {
+    width: clamp(46px, 6.6vw, 64px);
+    height: clamp(66px, 9.5vw, 94px);
+    border-radius: 9px; background: #14171a;
+    border: 2px solid #facc15; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; color: var(--accent); font-weight: 900;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.65); font-size: clamp(0.58rem, 1.1vw, 0.74rem);
+    transition: opacity 0.18s ease;
+  }
+  .discard-wrap { padding: 4px; border-radius: 12px; box-shadow: 0 0 26px var(--active-glow); }
+
+  .seat-outer {
+    position: absolute; transform: translate(-50%, -50%);
+    padding: 5px; border-radius: 15px; background: var(--border); z-index: 20; cursor: pointer;
+  }
+  .seat-outer.turn { box-shadow: 0 0 18px var(--active-glow); }
+  .seat {
+    display: flex; flex-direction: column; align-items: center;
+    background: var(--panel); border-radius: 10px;
+    padding: 5px 9px; min-width: clamp(68px, 9.5vw, 96px); text-align: center; position: relative;
+  }
+  .seat.ko { opacity: 0.4; text-decoration: line-through; }
+  .seat.offline { opacity: 0.65; }
+  .seat-avatar { font-size: clamp(1.25rem, 2.4vw, 1.65rem); line-height: 1.05; }
+  .seat-name { font-size: clamp(0.6rem, 1.1vw, 0.72rem); font-weight: 800; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seat-count { font-size: clamp(0.54rem, 1vw, 0.66rem); color: var(--accent); font-weight: 800; }
+  .team-tag { font-size: 0.5rem; font-weight: 900; padding: 1px 4px; border-radius: 99px; margin-top: 1px; color: #fff; }
+
+  .opp-fan {
+    display: flex; justify-content: center; flex-wrap: nowrap; gap: 0;
+    margin-top: 3px; height: 22px; max-width: 90px;
+  }
+  .opp-card {
+    width: 14px; height: 20px; border-radius: 3px;
+    background: linear-gradient(145deg, #334155, #0f172a);
+    border: 1px solid #e2e8f0; margin-left: -7px; flex-shrink: 0;
+  }
+  .opp-card:first-child { margin-left: 0; }
+  .opp-card.mate {
+    width: 16px; height: 21px; margin-left: -4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.52rem; font-weight: 900; color: #fff; border-color: #111;
+  }
+  .opp-card.mate.red { background: var(--red); } .opp-card.mate.blue { background: var(--blue); }
+  .opp-card.mate.green { background: var(--green); } .opp-card.mate.yellow { background: var(--yellow); color: #111; }
+  .opp-card.mate.pink { background: var(--pink); } .opp-card.mate.teal { background: var(--teal); }
+  .opp-card.mate.orange { background: var(--orange); } .opp-card.mate.purple { background: var(--purple); }
+  .opp-card.mate.wild { background: #18181b; }
+
+  #myProfileOuter {
+    position: absolute; left: 50%; bottom: 0px; transform: translateX(-50%);
+    z-index: 26; padding: 3px; border-radius: 12px; background: var(--border);
+  }
+  #myProfileOuter.turn { box-shadow: 0 0 18px var(--active-glow); }
+  #myProfile {
+    display: flex; align-items: center; gap: 6px; position: relative;
+    background: var(--panel); border-radius: 9px; padding: 2px 9px;
+  }
+
+  .seat-chat {
+    position: absolute; top: -32px; left: 50%; transform: translateX(-50%);
+    background: #ffffff; color: #0f172a; border: 2px solid #06b6d4;
+    font-size: 0.72rem; font-weight: 800; padding: 3px 8px; border-radius: 10px;
+    white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.45); z-index: 45;
+  }
+
+  .left-rail {
+    position: fixed; left: 8px; bottom: 10px; width: 46px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 11px; padding: 6px 2px; display: flex; flex-direction: column;
+    align-items: center; gap: 4px; z-index: 45; font-size: 0.48rem;
+    font-weight: 800; color: var(--muted); box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+  }
+  .spin-ring { font-size: 1.15rem; color: var(--accent); line-height: 1; animation: spinCW 3s linear infinite; }
+  .spin-ring.ccw { animation: spinCCW 3s linear infinite; }
+  .color-dot {
+    width: 14px; height: 14px; border-radius: 50%; background: var(--active-glow);
+    box-shadow: 0 0 10px var(--active-glow); border: 2px solid #fff;
+  }
+
+  .card {
+    width: clamp(40px, 5.4vw, 56px);
+    height: clamp(58px, 7.8vw, 82px);
+    border-radius: 8px; border: 2.5px solid #111;
+    display: flex; align-items: center; justify-content: center; position: relative;
+    overflow: hidden; user-select: none; flex-shrink: 0;
+  }
+  .card.board-card {
+    width: clamp(46px, 6.6vw, 64px);
+    height: clamp(66px, 9.5vw, 94px);
+  }
+  .card.red { background: var(--red); } .card.blue { background: var(--blue); }
+  .card.green { background: var(--green); } .card.yellow { background: var(--yellow); color: #111; }
+  .card.pink { background: var(--pink); } .card.teal { background: var(--teal); }
+  .card.orange { background: var(--orange); } .card.purple { background: var(--purple); }
+  .card.wild { background: #15181e; }
+  .card-oval {
+    width: 78%; height: 80%; border-radius: 50%; border: 2px solid #fff;
+    transform: rotate(22deg); display: flex; align-items: center; justify-content: center;
+  }
+  .card.wild .card-oval { background: conic-gradient(var(--red), var(--yellow), var(--green), var(--blue), var(--red)); }
+  .card-center { transform: rotate(-22deg); font-weight: 900; font-size: clamp(0.95rem, 1.8vw, 1.35rem); color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,0.7); }
+  .card.yellow .card-center { color: #111; text-shadow: none; }
+  .card.slam-anim { animation: cardSlam 0.3s cubic-bezier(0.22,1,0.36,1) both; }
+
+  .hand-wrap {
+    width: 100%;
+    height: clamp(96px, 23dvh, 132px);
+    padding: 4px 68px 6px 62px;
+    display: flex; justify-content: center; align-items: center;
+    overflow-y: auto; overflow-x: visible; position: relative; z-index: 25;
+  }
+  .hand {
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+    gap: 5px; max-width: 100%; padding: 12px 6px 4px;
+  }
+  .hand .card {
+    position: relative; z-index: 1;
+    transition: transform 0.16s cubic-bezier(0.22,1,0.36,1), box-shadow 0.16s, filter 0.16s;
+  }
+  .hand .card.deal-anim { animation: cardDeal 0.22s cubic-bezier(0.22,1,0.36,1) both; }
+  .hand .card.playable { cursor: pointer; border-color: #67e8f9; box-shadow: 0 0 12px var(--cyan); }
+  .hand .card.unplayable { cursor: not-allowed; filter: brightness(0.55); }
+  .hand .card:hover { transform: translateY(-18px) scale(1.18) !important; z-index: 60 !important; }
+  .hand .card.playable:hover { box-shadow: 0 0 22px var(--cyan), 0 8px 18px rgba(0,0,0,0.65); filter: brightness(1.12); }
+  .hand .card.unplayable:hover { box-shadow: 0 0 12px rgba(239,68,68,0.5), 0 8px 18px rgba(0,0,0,0.65); filter: brightness(0.75); }
+
+  #unoBtn {
+    position: fixed; right: 10px; bottom: 12px; z-index: 45;
+    width: clamp(46px, 7.2vw, 58px); height: clamp(46px, 7.2vw, 58px);
+    border-radius: 50%; font-size: clamp(0.68rem, 1.3vw, 0.85rem);
+    font-weight: 900; letter-spacing: 0.4px;
+    background: #dc2626; color: #fff; border: 2.5px solid #fca5a5;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; box-shadow: 0 4px 14px rgba(220,38,38,0.55);
+  }
+  #unoBtn:active { transform: scale(0.94); }
+
+  #chatToggle {
+    position: fixed; right: 8px; top: calc(clamp(30px, 6.5dvh, 38px) + 6px);
+    z-index: 40; padding: 3px 8px; font-size: clamp(0.58rem, 1.3vw, 0.7rem); border-radius: 8px;
+  }
+  #chatDrawer {
+    position: fixed; right: 8px; top: calc(clamp(30px, 6.5dvh, 38px) + 34px);
+    z-index: 50; width: min(260px, 76vw);
+    background: #121715; border: 2px solid var(--border); border-radius: 14px;
+    padding: 10px; display: none; flex-direction: column; gap: 7px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.7);
+  }
+  .quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .quick-grid button { font-size: 0.7rem; padding: 5px 4px; background: #222a26; color: #fff; }
+  .custom-chat-row { display: flex; gap: 5px; }
+  .custom-chat-row input { flex: 1; padding: 5px 8px; font-size: 0.76rem; }
+  .custom-chat-row button { padding: 5px 10px; font-size: 0.74rem; }
+
+  .gesture-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 8px; }
+  .gesture-btn { font-size: 1.5rem; padding: 7px; background: #1f2937; color: #fff; border-radius: 10px; border: 1px solid var(--border); cursor: pointer; }
+  .gesture-btn:hover { background: #374151; transform: scale(1.08); }
+
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.82); display: none; align-items: center; justify-content: center; z-index: 95; }
+  .win-box {
+    background: radial-gradient(circle at top, #3f2e05, #121715 70%);
+    border: 3px solid var(--accent); border-radius: 22px;
+    padding: 24px 30px; text-align: center; max-width: 370px; width: 92%;
+    animation: winGlow 1.6s infinite ease-in-out;
+  }
+  .color-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  table.points { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.82rem; }
+  table.points th, table.points td { padding: 5px 7px; border-bottom: 1px solid var(--border); text-align: left; }
+</style>
+</head>
+<body class="theme-basic">
+
+<div id="rotatePrompt">
+  <div class="rot-icon">📱</div>
+  <h2 style="color:#facc15; letter-spacing:2px;">ROTATE YOUR PHONE</h2>
+  <p style="color:#9ca3af; font-size:0.9rem;">Please play in <strong>horizontal (landscape)</strong> mode for the best table view.</p>
+  <button onclick="toggleFullscreen()">⛶ Enter Landscape Fullscreen</button>
+</div>
+
+<div id="bgWatermark">UNO</div>
+
+<div id="lobby">
+  <h1>OPEN MERCY</h1>
+  <div class="box">
+    <div class="avatar-row" id="avatarRow"></div>
+    <input id="playerName" placeholder="Your name (use same name to rejoin)" />
+    <select id="modeSelect">
+      <option value="basic">UNO Basic (Dynamic Color + Stacking + +4 Challenge)</option>
+      <option value="flip">UNO Flip (Light &amp; Dark Dual Backgrounds)</option>
+      <option value="nomercy">UNO No Mercy (All Official Rules + 25-Card KO)</option>
+    </select>
+    <select id="matchTimeSelect">
+      <option value="0">Match Timer: No Timer</option>
+      <option value="5">Match Timer: 5 Minutes</option>
+      <option value="8">Match Timer: 8 Minutes</option>
+      <option value="10">Match Timer: 10 Minutes</option>
+    </select>
+    <label style="display:flex; align-items:center; gap:8px; font-size:0.84rem; font-weight:700; justify-content:center;">
+      <input type="checkbox" id="duoCheck" style="width:auto;" /> Duo Mode (2-Player Teams • 4/6/8 Players)
+    </label>
+    <button onclick="createRoom()">Create Room</button>
+    <input id="roomCodeInput" placeholder="Enter 6-letter Room Code" style="text-transform:uppercase;" />
+    <button class="secondary" onclick="joinRoom()">Join / Rejoin Room</button>
+    <div id="lobbyError" style="color:#f87171; font-size:0.8rem;"></div>
+  </div>
+</div>
+
+<header>
+  <div style="display:flex; gap:6px; align-items:center;">
+    <div><strong style="color:var(--accent);">ROOM:</strong> <span id="roomCodeLabel">------</span></div>
+    <div id="matchTimerBadge">05:00</div>
+  </div>
+  <div id="statusLog">Waiting for players…</div>
+  <div style="display:flex; gap:4px;">
+    <button id="muteBtn" class="secondary hdr-btn" onclick="toggleMute()">🔊</button>
+    <button class="secondary hdr-btn" onclick="togglePoints()">🏆</button>
+    <button class="secondary hdr-btn" onclick="toggleFullscreen()">⛶</button>
+    <button id="startBtn" class="hdr-btn" style="display:none;" onclick="startGame()">Start</button>
+  </div>
+</header>
+
+<aside class="left-rail">
+  <div id="dirRing" class="spin-ring">↻</div>
+  <div id="dirLabel">CW</div>
+  <div class="color-dot"></div>
+  <div id="colorLabel">RED</div>
+  <div id="stackLabel" style="color:#f87171;"></div>
+</aside>
+
+<button id="chatToggle" class="secondary" onclick="toggleChat()">💬 Chat</button>
+<div id="chatDrawer">
+  <div class="custom-chat-row">
+    <input id="customChatInput" placeholder="Type message…" maxlength="60" onkeydown="if(event.key==='Enter')sendCustomChat()" />
+    <button onclick="sendCustomChat()">Send</button>
+  </div>
+  <div class="quick-grid" id="quickGrid"></div>
+</div>
+
+<div class="arena" id="arena">
+  <div id="seatsLayer"></div>
+  <div class="center-table" id="centerTable">
+    <div id="boardTurnTri" class="turn-tri" style="display:none;"></div>
+    <div id="turnPrompt" class="turn-prompt">WAITING</div>
+    <div class="deck-wrap" id="deckWrap">
+      <div class="deck-pile" id="deckPile" onclick="drawCard()">
+        <span>DRAW</span>
+        <small id="deckCount" style="color:var(--muted); margin-top:3px; font-size:0.6rem;">0 left</small>
+      </div>
+      <div id="drawPointer" class="draw-pointer">👆 DRAW</div>
+    </div>
+    <div class="discard-wrap" id="discardWrap"><div id="discardPile"></div></div>
+  </div>
+
+  <div id="myProfileOuter">
+    <div id="myChatBubble" class="seat-chat" style="display:none;"></div>
+    <div id="myProfile">
+      <div id="myAvatar" style="font-size:1.1rem;">🐼</div>
+      <div>
+        <div id="myName" style="font-size:0.6rem; font-weight:800;">You</div>
+        <div id="myCardCount" style="font-size:0.52rem; color:var(--accent); font-weight:700;">0 cards</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="hand-wrap"><div id="myHand" class="hand"></div></div>
+<button id="unoBtn" onclick="hitUno()">UNO!</button>
+
+<!-- Victory Modal -->
+<div id="winModal" class="modal">
+  <div class="win-box">
+    <div id="winAvatar" style="font-size:3.4rem; margin-bottom:6px;">🏆</div>
+    <h2 id="winTitle" style="color:var(--accent); font-size:1.5rem; letter-spacing:1px;">WINNER!</h2>
+    <p id="winSub" style="color:#e5e7eb; margin:8px 0 16px; font-size:0.9rem;"></p>
+    <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+      <button onclick="document.getElementById('winModal').style.display='none'; togglePoints();">View Points</button>
+      <button id="winReplayBtn" class="secondary" onclick="document.getElementById('winModal').style.display='none'; startGame();">Play Again</button>
+    </div>
+  </div>
+</div>
+
+<div id="gestureModal" class="modal" onclick="if(event.target===this)this.style.display='none'">
+  <div class="box" style="max-width:300px; text-align:center;">
+    <h3 id="gestureTitle" style="color:var(--accent);">Send Gesture</h3>
+    <div class="gesture-grid" id="gestureGrid"></div>
+  </div>
+</div>
+
+<div id="pointsModal" class="modal" onclick="if(event.target===this)this.style.display='none'">
+  <div class="box" style="max-width:340px;">
+    <h3 style="color:var(--accent); text-align:center;">🏆 Points Table</h3>
+    <table class="points" id="pointsTable"></table>
+    <button class="secondary" onclick="document.getElementById('pointsModal').style.display='none'">Close</button>
+  </div>
+</div>
+
+<div id="colorModal" class="modal">
+  <div class="box" style="max-width:260px; text-align:center;">
+    <h3>Choose Color</h3>
+    <div id="colorGrid" class="color-grid"></div>
+  </div>
+</div>
+
+<div id="swapModal" class="modal">
+  <div class="box" style="max-width:290px; text-align:center;">
+    <h3 style="color:var(--accent);">7 Played — Swap Hands With:</h3>
+    <div id="swapGrid" style="display:flex; flex-direction:column; gap:8px; margin-top:8px;"></div>
+  </div>
+</div>
+
+<div id="rouletteModal" class="modal">
+  <div class="box" style="max-width:290px; text-align:center;">
+    <h3 style="color:var(--accent);">Color Roulette!</h3>
+    <p style="font-size:0.84rem; color:#cbd5e1;">Pick a color — you'll draw until you reveal it.</p>
+    <div id="rouletteGrid" class="color-grid"></div>
+  </div>
+</div>
+
+<div id="challengeModal" class="modal">
+  <div class="box" style="max-width:320px; text-align:center;">
+    <h3 style="color:#facc15;">Wild +4 Played!</h3>
+    <p id="challengeText" style="font-size:0.84rem; color:#cbd5e1;"></p>
+    <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:6px;">
+      <button class="secondary" onclick="socket.emit('resolveChallenge', { code: currentRoom, accept: true })">Accept (+4)</button>
+      <button style="background:#ef4444; color:#fff;" onclick="socket.emit('resolveChallenge', { code: currentRoom, accept: false })">Challenge!</button>
+      <button id="stackInsteadBtn" style="display:none; background:#3b82f6; color:#fff;" onclick="document.getElementById('challengeModal').style.display='none'">Stack My +4</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const socket = io({
+  transports: ['websocket', 'polling'],
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 500,
+  reconnectionDelayMax: 2000
+});
+
+const COLOR_HEX = { red:'#e53935', blue:'#1e88e5', green:'#22c55e', yellow:'#facc15', pink:'#ec4899', teal:'#14b8a6', orange:'#f97316', purple:'#9333ea' };
+const TEAM_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#a855f7'];
+const BASIC_BG = {
+  red: ['#881313', '#2e0505'], blue: ['#1d4ed8', '#081a4a'],
+  green: ['#15803d', '#052e16'], yellow: ['#eab308', '#854d0e']
+};
+const WATERMARK_CONTRAST = {
+  red: 'rgba(250,204,21,0.16)', blue: 'rgba(56,189,248,0.16)', green: 'rgba(250,204,21,0.16)',
+  yellow: 'rgba(127,29,29,0.22)', pink: 'rgba(255,255,255,0.12)', teal: 'rgba(250,204,21,0.14)',
+  orange: 'rgba(30,27,75,0.22)', purple: 'rgba(244,114,182,0.16)'
+};
+const ANIMALS = ['🐼', '🦊', '🐸', '🦁', '🐧', '🐰', '🐯', '🐻'];
+const QUICK_CHATS = [
+  'Hello! 👋', 'Good luck!', 'Hurry up! ⏳', 'UNO!! 🔥',
+  'Nice move! 👏', 'No mercy! 😈', 'Stack it! 📈', 'Challenge! ⚔️',
+  'Oof! 😬', 'Sorry! 😅', 'Thanks! 🙌', 'GG! 🏆',
+  'OMG! 😱', 'Why me?! 😭', 'Flip it! 🔄', 'Watch out! 👀'
+];
+const GESTURES = [
+  { id: 'egg', emoji: '🥚', bg: 'rgba(250, 204, 21, 0.88)', splat: '🍳' },
+  { id: 'snow', emoji: '❄️', bg: 'rgba(186, 230, 253, 0.85)', splat: '⛄' },
+  { id: 'pumpkin', emoji: '🎃', bg: 'rgba(249, 115, 22, 0.85)', splat: '🎃' },
+  { id: 'bomb', emoji: '💣', bg: 'rgba(239, 68, 68, 0.88)', splat: '💥' },
+  { id: 'duck', emoji: '🦆', bg: 'rgba(56, 189, 248, 0.78)', splat: '🦆' },
+  { id: 'poop', emoji: '💩', bg: 'rgba(120, 53, 15, 0.88)', splat: '💩' },
+  { id: 'mud', emoji: '🟤', bg: 'rgba(92, 64, 51, 0.9)', splat: '💦' },
+  { id: 'onion', emoji: '🧅', bg: 'rgba(192, 132, 252, 0.82)', splat: '😭' },
+  { id: 'love', emoji: '❤️', bg: 'rgba(244, 63, 94, 0.78)', splat: '💖' },
+  { id: 'like', emoji: '👍', bg: 'rgba(34, 197, 94, 0.78)', splat: '👍' }
+];
+const FUNNY_EMOJIS = ['😂', '🤣', '😝', '😜', '🤭'];
+
+let audioCtx = null;
+let muted = false;
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+function toggleMute() {
+  muted = !muted;
+  document.getElementById('muteBtn').textContent = muted ? '🔇' : '🔊';
+}
+function tone(f1, f2, dur, type = 'triangle', vol = 0.14, delay = 0) {
+  if (muted) return;
+  ensureAudio();
+  const t0 = audioCtx.currentTime + delay;
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(f1, t0);
+  if (f2 !== f1) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(g); g.connect(audioCtx.destination);
+  osc.start(t0); osc.stop(t0 + dur + 0.02);
+}
+function speak(text, pitch = 1.0, rate = 1.05) {
+  if (muted || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.pitch = pitch; u.rate = rate; u.volume = 1;
+    window.speechSynthesis.speak(u);
+  } catch {}
+}
+
+const sfx = {
+  deal(delay = 0) { tone(520, 260, 0.055, 'sine', 0.08, delay); },
+  shuffle() { for (let i = 0; i < 6; i++) tone(180 + i * 40, 120, 0.045, 'triangle', 0.09, i * 0.065); },
+  play() { tone(330, 145, 0.09, 'triangle', 0.16); },
+  draw(count = 1) {
+    const n = Math.min(count, 8);
+    for (let i = 0; i < n; i++) tone(200 + i * 20, 380, 0.065, 'sine', 0.1, i * 0.085);
+  },
+  unoConfident() { tone(440, 660, 0.18, 'triangle', 0.15); speak('UNO!', 0.92, 1.0); },
+  unoSneaky() { tone(520, 880, 0.14, 'sine', 0.12); speak('Ooh, sneaky UNO!', 1.38, 1.18); },
+  hammerAndLaugh() {
+    tone(140, 38, 0.24, 'sawtooth', 0.24, 0);
+    tone(95, 28, 0.3, 'square', 0.18, 0.02);
+    [0.25, 0.48, 0.72, 0.96, 1.22, 1.48].forEach((d, i) => {
+      tone(620 - i * 25, 420 - i * 20, 0.16, 'triangle', 0.11, d);
+    });
+  },
+  gesture(id) {
+    if (id === 'bomb') tone(120, 26, 0.45, 'sawtooth', 0.25);
+    else if (id === 'egg') tone(280, 90, 0.18, 'sine', 0.18);
+    else if (id === 'snow') tone(980, 1480, 0.2, 'sine', 0.09);
+    else if (id === 'duck') { tone(420, 290, 0.12, 'sawtooth', 0.11); tone(460, 310, 0.12, 'sawtooth', 0.11, 0.14); }
+    else if (id === 'love' || id === 'like') tone(523, 784, 0.16, 'triangle', 0.12);
+    else tone(220, 110, 0.16, 'triangle', 0.13);
+  },
+  win() { [523, 659, 784, 1046].forEach((n, i) => tone(n, n, 0.28, 'triangle', 0.16, i * 0.11)); }
+};
+
+function spawnConfetti() {
+  const colors = ['#facc15', '#ef4444', '#22c55e', '#3b82f6', '#ec4899', '#a855f7'];
+  for (let i = 0; i < 48; i++) {
+    const c = document.createElement('div');
+    c.className = 'confetti-piece';
+    c.style.left = `${Math.random() * 100}vw`;
+    c.style.background = colors[i % colors.length];
+    c.style.animationDelay = `${Math.random() * 0.8}s`;
+    c.style.animationDuration = `${2.2 + Math.random() * 1.4}s`;
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 4200);
+  }
+}
+
+let selectedAvatar = ANIMALS[0];
+let currentRoom = null;
+let myNameCache = '';
+let latestState = null;
+let pendingWildIdx = -1;
+let pendingSwapIdx = -1;
+let gestureTargetId = null;
+let prevHandLen = 0;
+let prevTopLabel = '';
+let lastWinShown = '';
+
+socket.on('connect', () => {
+  const saved = sessionStorage.getItem('unoSession');
+  if (saved) {
+    try {
+      const { code, name, avatar } = JSON.parse(saved);
+      if (code && name && currentRoom) socket.emit('joinRoom', { code, name, avatar });
+    } catch {}
+  }
+});
+
+document.getElementById('avatarRow').innerHTML = ANIMALS.map((a, i) =>
+  `<button class="av-btn ${i===0?'sel':''}" onclick="pickAvatar(this, '${a}')">${a}</button>`
+).join('');
+function pickAvatar(el, av) {
+  selectedAvatar = av;
+  document.querySelectorAll('.av-btn').forEach(b => b.classList.remove('sel'));
+  el.classList.add('sel');
+}
+
+document.getElementById('quickGrid').innerHTML = QUICK_CHATS.map(msg =>
+  `<button onclick="sendChat('${msg.replace(/'/g, "\\'")}')">${msg}</button>`
+).join('');
+document.getElementById('gestureGrid').innerHTML = GESTURES.map(g =>
+  `<button class="gesture-btn" onclick="fireGesture('${g.id}')">${g.emoji}</button>`
+).join('');
+
+function openGestureModal(targetId, targetName) {
+  gestureTargetId = targetId;
+  document.getElementById('gestureTitle').textContent = `Throw at ${targetName}`;
+  document.getElementById('gestureModal').style.display = 'flex';
+}
+function fireGesture(id) {
+  document.getElementById('gestureModal').style.display = 'none';
+  if (currentRoom && gestureTargetId) {
+    socket.emit('sendGesture', { code: currentRoom, targetId: gestureTargetId, gesture: id });
+  }
+}
+
+function toggleChat() {
+  const d = document.getElementById('chatDrawer');
+  d.style.display = d.style.display === 'flex' ? 'none' : 'flex';
+}
+function togglePoints() {
+  const m = document.getElementById('pointsModal');
+  m.style.display = m.style.display === 'flex' ? 'none' : 'flex';
+}
+function sendChat(text) {
+  if (!currentRoom) return;
+  socket.emit('quickChat', { code: currentRoom, text });
+  document.getElementById('chatDrawer').style.display = 'none';
+}
+function sendCustomChat() {
+  const inp = document.getElementById('customChatInput');
+  const txt = inp.value.trim();
+  if (!txt || !currentRoom) return;
+  socket.emit('quickChat', { code: currentRoom, text: txt });
+  inp.value = '';
+  document.getElementById('chatDrawer').style.display = 'none';
+}
+function hitUno() { if (currentRoom) socket.emit('callUno', { code: currentRoom }); }
+async function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    await document.documentElement.requestFullscreen?.();
+    try { await screen.orientation?.lock?.('landscape'); } catch {}
+  } else {
+    await document.exitFullscreen?.();
+  }
+}
+
+function spawnFlyCard(fromX, fromY, toX, toY, delayMs = 0) {
+  setTimeout(() => {
+    const el = document.createElement('div');
+    el.className = 'flying-card';
+    el.style.left = `${fromX}px`;
+    el.style.top = `${fromY}px`;
+    el.style.setProperty('--dx', `${toX - fromX}px`);
+    el.style.setProperty('--dy', `${toY - fromY}px`);
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 380);
+  }, delayMs);
+}
+
+function getSeatNode(playerId) {
+  if (latestState && latestState.players[latestState.myIndex]?.id === playerId) {
+    return document.getElementById('myProfileOuter');
+  }
+  return document.querySelector(`.seat-outer[data-player-id="${playerId}"]`);
+}
+
+function getSeatCenter(playerId) {
+  const el = getSeatNode(playerId);
+  if (el) {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  return { x: window.innerWidth / 2, y: window.innerHeight - 100 };
+}
+
+socket.on('gestureEvent', ({ senderId, targetId, gesture }) => {
+  const g = GESTURES.find(x => x.id === gesture);
+  if (!g) return;
+  sfx.gesture(gesture);
+  const from = getSeatCenter(senderId);
+  const to = getSeatCenter(targetId);
+
+  const proj = document.createElement('div');
+  proj.className = 'flying-proj';
+  proj.textContent = g.emoji;
+  proj.style.left = `${from.x - 16}px`;
+  proj.style.top = `${from.y - 16}px`;
+  proj.style.setProperty('--dx', `${to.x - from.x}px`);
+  proj.style.setProperty('--dy', `${to.y - from.y}px`);
+  document.body.appendChild(proj);
+
+  setTimeout(() => {
+    proj.remove();
+    const targetNode = getSeatNode(targetId);
+    if (!targetNode) return;
+    const splat = document.createElement('div');
+    splat.className = 'splat-overlay';
+    splat.style.background = g.bg;
+    splat.textContent = g.splat;
+    targetNode.appendChild(splat);
+    setTimeout(() => splat.remove(), 1050);
+  }, 390);
+});
+
+setInterval(() => {
+  if (!latestState || !latestState.started) return;
+  const now = Date.now();
+
+  const mb = document.getElementById('matchTimerBadge');
+  if (latestState.matchEndsAt) {
+    const leftSec = Math.max(0, Math.ceil((latestState.matchEndsAt - now) / 1000));
+    const m = String(Math.floor(leftSec / 60)).padStart(2, '0');
+    const sec = String(leftSec % 60).padStart(2, '0');
+    mb.style.display = 'inline-block';
+    mb.textContent = `${m}:${sec}`;
+    mb.style.borderColor = leftSec <= 60 ? '#ef4444' : 'var(--accent)';
+    mb.style.color = leftSec <= 60 ? '#fca5a5' : 'var(--accent)';
+  } else mb.style.display = 'none';
+
+  if (latestState.turnEndsAt && latestState.turnDurationSec) {
+    const pct = Math.max(0, Math.min(100, ((latestState.turnEndsAt - now) / (latestState.turnDurationSec * 1000)) * 100));
+    const ringColor = pct < 30 ? '#ef4444' : (COLOR_HEX[latestState.currentColor] || '#22c55e');
+    const bg = `conic-gradient(${ringColor} ${pct}%, rgba(255,255,255,0.12) ${pct}%)`;
+
+    document.querySelectorAll('.seat-outer').forEach(el => {
+      el.style.background = el.dataset.isTurn === 'true' ? bg : 'rgba(255,255,255,0.18)';
+    });
+    const myOuter = document.getElementById('myProfileOuter');
+    myOuter.style.background = latestState.isMyTurn ? bg : 'rgba(255,255,255,0.18)';
+  }
+}, 100);
+
+socket.on('errorMsg', (msg) => { document.getElementById('lobbyError').textContent = msg; });
+function createRoom() {
+  ensureAudio();
+  myNameCache = document.getElementById('playerName').value.trim() || 'Host';
+  socket.emit('createRoom', {
+    name: myNameCache,
+    mode: document.getElementById('modeSelect').value,
+    avatar: selectedAvatar,
+    matchMinutes: document.getElementById('matchTimeSelect').value,
+    duoMode: document.getElementById('duoCheck').checked
+  });
+}
+function joinRoom() {
+  ensureAudio();
+  myNameCache = document.getElementById('playerName').value.trim();
+  socket.emit('joinRoom', {
+    code: document.getElementById('roomCodeInput').value,
+    name: myNameCache,
+    avatar: selectedAvatar
+  });
+}
+function startGame() { ensureAudio(); socket.emit('startGame', { code: currentRoom }); }
+function drawCard() {
+  if (!latestState || latestState.canDraw === false) return;
+  ensureAudio();
+  sfx.draw(1);
+  socket.emit('drawCard', { code: currentRoom });
+}
+
+function cardHTML(card, cls = '') {
+  return `<div class="card ${card.color} ${cls}"><div class="card-oval"><div class="card-center">${card.label}</div></div></div>`;
+}
+
+socket.on('state', (s) => {
+  latestState = s;
+  currentRoom = s.code;
+  const me = s.players[s.myIndex];
+  if (me) {
+    sessionStorage.setItem('unoSession', JSON.stringify({ code: s.code, name: me.name, avatar: me.avatar }));
+  }
+
+  document.getElementById('lobby').style.display = 'none';
+
+  if (s.mode === 'basic') {
+    document.body.className = 'theme-basic';
+    const [c1, c2] = BASIC_BG[s.currentColor] || BASIC_BG.green;
+    document.documentElement.style.setProperty('--bg-center', c1);
+    document.documentElement.style.setProperty('--bg-edge', c2);
+  } else if (s.mode === 'nomercy') {
+    document.body.className = 'theme-nomercy';
+  } else {
+    document.body.className = s.flipSide === 'dark' ? 'theme-flip-dark' : 'theme-flip-light';
+  }
+  document.documentElement.style.setProperty('--watermark-color', WATERMARK_CONTRAST[s.currentColor] || 'rgba(255,255,255,0.12)');
+  document.documentElement.style.setProperty('--active-glow', COLOR_HEX[s.currentColor] || '#22c55e');
+
+  document.getElementById('roomCodeLabel').textContent = s.code;
+  document.getElementById('statusLog').textContent = s.winner || s.lastLog;
+  document.getElementById('deckCount').textContent = `${s.deckCount} left`;
+
+  // Dim and lock DRAW deck in Basic & Flip after drawing 1 card
+  const deckEl = document.getElementById('deckPile');
+  if (s.isMyTurn && s.canDraw === false) {
+    deckEl.style.opacity = '0.4';
+    deckEl.style.pointerEvents = 'none';
+  } else {
+    deckEl.style.opacity = '1';
+    deckEl.style.pointerEvents = 'auto';
+  }
+
+  const ring = document.getElementById('dirRing');
+  ring.textContent = s.direction === 1 ? '↻' : '↺';
+  ring.className = s.direction === 1 ? 'spin-ring' : 'spin-ring ccw';
+  document.getElementById('dirLabel').textContent = s.direction === 1 ? 'CW' : 'CCW';
+  document.getElementById('colorLabel').textContent = s.currentColor.toUpperCase();
+  document.getElementById('stackLabel').textContent = s.pendingStack > 0 ? `+${s.pendingStack}` : '';
+
+  document.getElementById('turnPrompt').textContent = s.winner
+    ? s.winner
+    : (s.isMyTurn ? '🟢 YOUR TURN' : `⏳ ${s.currentTurnName.toUpperCase()}`);
+  document.getElementById('drawPointer').style.display = s.mustDraw ? 'block' : 'none';
+
+  const startBtn = document.getElementById('startBtn');
+  startBtn.style.display = (!s.started && me && me.isHost) ? 'inline-block' : 'none';
+  startBtn.textContent = s.duoMode
+    ? `Start (${s.players.length}/8)`
+    : (s.players.length < 3 ? `${s.players.length}/8` : `Start`);
+
+  if (me) {
+    document.getElementById('myAvatar').textContent = me.avatar;
+    const teamText = (s.duoMode && me.team !== null) ? ` [T${me.team + 1}]` : '';
+    document.getElementById('myName').textContent = `${me.name}${teamText}${me.calledUno ? ' [UNO]' : ''}`;
+    document.getElementById('myCardCount').textContent = `${me.cardCount} cards • ${me.score} pts`;
+    document.getElementById('myProfileOuter').classList.toggle('turn', s.isMyTurn);
+  }
+
+  const sorted = [...s.players].sort((a, b) => (b.score || 0) - (a.score || 0));
+  document.getElementById('pointsTable').innerHTML =
+    `<tr><th>Player</th>${s.duoMode ? '<th>Team</th>' : ''}<th>Cards</th><th>Points</th></tr>` +
+    sorted.map(p => `<tr>
+      <td>${p.avatar} ${p.name}</td>
+      ${s.duoMode ? `<td>T${(p.team ?? 0) + 1}</td>` : ''}
+      <td>${p.cardCount}</td>
+      <td style="color:var(--accent); font-weight:900;">${p.score || 0}</td>
+    </tr>`).join('');
+
+  const latestChat = {};
+  (s.chatMessages || []).forEach(m => { if (m.senderId) latestChat[m.senderId] = m.text; });
+  const myBubble = document.getElementById('myChatBubble');
+  if (me && latestChat[me.id]) { myBubble.textContent = latestChat[me.id]; myBubble.style.display = 'block'; }
+  else myBubble.style.display = 'none';
+
+  const others = s.players.filter(p => p.id !== me.id);
+  const seatsLayer = document.getElementById('seatsLayer');
+  seatsLayer.innerHTML = '';
+  const count = others.length;
+
+  const SEAT_PRESETS = {
+    1: [[50, 12]],
+    2: [[22, 16], [78, 16]],
+    3: [[14, 42], [50, 11], [86, 42]],
+    4: [[14, 46], [30, 12], [70, 12], [86, 46]],
+    5: [[12, 52], [20, 14], [50, 10], [80, 14], [88, 52]],
+    6: [[12, 58], [12, 24], [38, 10], [62, 10], [88, 24], [88, 58]],
+    7: [[11, 60], [11, 26], [32, 10], [50, 10], [68, 10], [89, 26], [89, 60]]
+  };
+
+  const coords = SEAT_PRESETS[count] || SEAT_PRESETS[7];
+
+  others.forEach((p, i) => {
+    const [xPct, yPct] = coords[i] || [50, 10];
+
+    let fanHTML = '';
+    if (p.teammateHand && p.teammateHand.length) {
+      p.teammateHand.slice(0, 10).forEach((c) => {
+        fanHTML += `<div class="opp-card mate ${c.color}">${c.label}</div>`;
+      });
+      fanHTML = `<div class="opp-fan">${fanHTML}</div>`;
+    } else {
+      const showCount = Math.min(p.cardCount, 10);
+      let cards = '';
+      for (let k = 0; k < showCount; k++) {
+        cards += `<div class="opp-card"></div>`;
+      }
+      fanHTML = `<div class="opp-fan">${cards}</div>`;
+    }
+
+    const hammerBtn = p.canBeCaught
+      ? `<button class="hammer-btn" title="Catch Missed UNO!"
+           onclick="event.stopPropagation(); socket.emit('catchUno', { code: '${s.code}', targetId: '${p.id}' })">🔨</button>`
+      : '';
+    const unoBadge = p.calledUno ? `<span style="color:#facc15; font-size:0.54rem;">[UNO]</span>` : '';
+    const offBadge = p.offline ? `<div style="font-size:0.5rem; color:#f87171;">(OFFLINE)</div>` : '';
+    const teamTag = (s.duoMode && p.team !== null)
+      ? `<span class="team-tag" style="background:${TEAM_COLORS[p.team % TEAM_COLORS.length]}">T${p.team + 1}${p.teammateHand ? ' ALLY' : ''}</span>`
+      : '';
+    const chatBubble = latestChat[p.id] ? `<div class="seat-chat">${latestChat[p.id]}</div>` : '';
+
+    const outer = document.createElement('div');
+    outer.className = `seat-outer ${p.isTurn ? 'turn' : ''}`;
+    outer.dataset.isTurn = p.isTurn ? 'true' : 'false';
+    outer.dataset.playerId = p.id;
+    outer.style.left = `${xPct}%`;
+    outer.style.top = `${yPct}%`;
+    outer.onclick = () => openGestureModal(p.id, p.name);
+    outer.innerHTML = `
+      ${hammerBtn}
+      ${chatBubble}
+      <div class="seat ${p.eliminated ? 'ko' : ''} ${p.offline ? 'offline' : ''}">
+        <div class="seat-avatar">${p.avatar}</div>
+        <div class="seat-name">${p.name} ${unoBadge}</div>
+        ${teamTag}${offBadge}
+        <div class="seat-count">${p.cardCount} cards</div>
+        ${fanHTML}
+      </div>
+    `;
+    seatsLayer.appendChild(outer);
+  });
+
+  if (s.eventAnim) {
+    const deckRect = document.getElementById('deckWrap').getBoundingClientRect();
+    const discRect = document.getElementById('discardWrap').getBoundingClientRect();
+    if (s.eventAnim.type === 'shuffleDeal') {
+      sfx.shuffle();
+      const dp = document.getElementById('deckPile');
+      dp.classList.remove('shuffling');
+      void dp.offsetWidth;
+      dp.classList.add('shuffling');
+      let d = 200;
+      for (let round = 0; round < 3; round++) {
+        s.players.forEach(p => {
+          const to = getSeatCenter(p.id);
+          spawnFlyCard(deckRect.left + 8, deckRect.top + 8, to.x - 24, to.y - 34, d);
+          sfx.deal(d / 1000);
+          d += 60;
+        });
+      }
+    } else if (s.eventAnim.type === 'play') {
+      sfx.play();
+      const from = getSeatCenter(s.eventAnim.senderId);
+      spawnFlyCard(from.x - 24, from.y - 34, discRect.left + 8, discRect.top + 8, 0);
+    } else if (s.eventAnim.type === 'draw') {
+      const cnt = Math.min(s.eventAnim.count || 1, 10);
+      sfx.draw(cnt);
+      const to = getSeatCenter(s.eventAnim.targetId);
+      for (let i = 0; i < cnt; i++) {
+        spawnFlyCard(deckRect.left + 8, deckRect.top + 8, to.x - 24, to.y - 34, i * 85);
+      }
+    } else if (s.eventAnim.type === 'unoCall') {
+      sfx.unoConfident();
+    } else if (s.eventAnim.type === 'sneakyUno') {
+      sfx.unoSneaky();
+    } else if (s.eventAnim.type === 'hammerCatch') {
+      sfx.hammerAndLaugh();
+      const targetNode = getSeatNode(s.eventAnim.targetId);
+      if (targetNode) {
+        const h = document.createElement('div');
+        h.className = 'hammer-fx';
+        h.textContent = '🔨';
+        targetNode.appendChild(h);
+        setTimeout(() => h.remove(), 600);
+      }
+      s.players.forEach(pl => {
+        if (pl.id === s.eventAnim.targetId) return;
+        const node = getSeatNode(pl.id);
+        if (!node) return;
+        const em = document.createElement('div');
+        em.className = 'funny-pop';
+        em.textContent = FUNNY_EMOJIS[Math.floor(Math.random() * FUNNY_EMOJIS.length)];
+        node.appendChild(em);
+        setTimeout(() => em.remove(), 1700);
+      });
+    } else if (s.eventAnim.type === 'win') {
+      sfx.win();
+      spawnConfetti();
+    }
+  }
+
+  if (s.winner && s.winnerMeta && s.winner !== lastWinShown) {
+    lastWinShown = s.winner;
+    document.getElementById('winAvatar').textContent = s.winnerMeta.avatar || '🏆';
+    document.getElementById('winTitle').textContent = `${s.winnerMeta.name} WINS!`;
+    document.getElementById('winSub').textContent = `${s.winnerMeta.reason} • +${s.winnerMeta.points} points`;
+    document.getElementById('winReplayBtn').style.display = (me && me.isHost) ? 'inline-block' : 'none';
+    document.getElementById('winModal').style.display = 'flex';
+  }
+  if (!s.winner) lastWinShown = '';
+
+  if (s.topCard) {
+    const changed = `${s.topCard.color}-${s.topCard.label}` !== prevTopLabel;
+    prevTopLabel = `${s.topCard.color}-${s.topCard.label}`;
+    document.getElementById('discardPile').innerHTML = cardHTML(s.topCard, `board-card ${changed ? 'slam-anim' : ''}`);
+  }
+
+  const rModal = document.getElementById('rouletteModal');
+  if (s.pendingRoulette && s.pendingRoulette.isTarget) {
+    document.getElementById('rouletteGrid').innerHTML = ['red','blue','green','yellow'].map(c =>
+      `<button style="background:${COLOR_HEX[c]}; color:${c==='yellow'?'#111':'#fff'};" onclick="socket.emit('resolveRoulette', { code: '${s.code}', color: '${c}' })">${c.toUpperCase()}</button>`
+    ).join('');
+    rModal.style.display = 'flex';
+  } else rModal.style.display = 'none';
+
+  const chModal = document.getElementById('challengeModal');
+  if (s.pendingChallenge && s.pendingChallenge.isChallenger) {
+    document.getElementById('challengeText').textContent =
+      `${s.pendingChallenge.attackerName} played Wild +4. Challenge it (bluff = they draw 4; honest = you draw 6) or accept.`;
+    document.getElementById('stackInsteadBtn').style.display = s.pendingChallenge.canStackInstead ? 'inline-block' : 'none';
+    chModal.style.display = 'flex';
+  } else chModal.style.display = 'none';
+
+  const handEl = document.getElementById('myHand');
+  handEl.innerHTML = '';
+  s.myHand.forEach((card, idx) => {
+    const playable = s.myPlayable[idx];
+    const isNew = idx >= prevHandLen;
+    const w = document.createElement('div');
+    w.innerHTML = cardHTML(card, `${playable ? 'playable' : 'unplayable'} ${isNew ? 'deal-anim' : ''}`);
+    const el = w.firstChild;
+    if (playable) {
+      el.onclick = () => {
+        ensureAudio();
+        sfx.play();
+        if (s.mode === 'nomercy' && card.value === '7') {
+          pendingSwapIdx = idx;
+          document.getElementById('swapGrid').innerHTML = others.filter(o => !o.eliminated).map(o =>
+            `<button class="secondary" onclick="doSwap('${o.id}')">${o.avatar} ${o.name} (${o.cardCount} cards)</button>`
+          ).join('');
+          document.getElementById('swapModal').style.display = 'flex';
+        } else if (card.color === 'wild' && card.value !== 'roulette') {
+          pendingWildIdx = idx;
+          const colors = s.flipSide === 'dark' ? ['pink','teal','orange','purple'] : ['red','blue','green','yellow'];
+          document.getElementById('colorGrid').innerHTML = colors.map(c =>
+            `<button style="background:${COLOR_HEX[c]}; color:${c==='yellow'?'#111':'#fff'};" onclick="pickColor('${c}')">${c.toUpperCase()}</button>`
+          ).join('');
+          document.getElementById('colorModal').style.display = 'flex';
+        } else {
+          socket.emit('playCard', { code: currentRoom, cardIndex: idx });
+        }
+      };
+    }
+    handEl.appendChild(el);
+  });
+  prevHandLen = s.myHand.length;
+
+  const bTri = document.getElementById('boardTurnTri');
+  const activePlayer = s.started ? s.players.find(p => p.isTurn) : null;
+  if (bTri && activePlayer) {
+    const tableRect = document.getElementById('centerTable').getBoundingClientRect();
+    const cx = tableRect.left + tableRect.width / 2;
+    const cy = tableRect.top + tableRect.height / 2;
+    const target = getSeatCenter(activePlayer.id);
+    const dx = target.x - cx;
+    const dy = target.y - cy;
+    const angle = Math.atan2(dy, dx);
+    const rx = tableRect.width / 2 + 16;
+    const ry = tableRect.height / 2 + 16;
+
+    bTri.style.display = 'block';
+    bTri.style.left = `${cx + Math.cos(angle) * rx - 9}px`;
+    bTri.style.top = `${cy + Math.sin(angle) * ry - 7}px`;
+    bTri.style.transform = `rotate(${(angle * 180 / Math.PI) + 90}deg)`;
+  } else if (bTri) {
+    bTri.style.display = 'none';
+  }
+});
+
+function pickColor(c) {
+  document.getElementById('colorModal').style.display = 'none';
+  socket.emit('playCard', { code: currentRoom, cardIndex: pendingWildIdx, chosenColor: c });
+}
+function doSwap(targetId) {
+  document.getElementById('swapModal').style.display = 'none';
+  socket.emit('playCard', { code: currentRoom, cardIndex: pendingSwapIdx, swapTargetId: targetId });
+}
+</script>
+</body>
+</html>
