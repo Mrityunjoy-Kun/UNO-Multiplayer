@@ -1,0 +1,13 @@
+{
+  "name": "open-mercy-multiplayer",
+  "version": "1.0.0",
+  "description": "Zero-lag multiplayer UNO Basic, Flip, and No Mercy",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  }
+}
